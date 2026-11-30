@@ -22,7 +22,14 @@ const leaveTypes = ref([
   { label: 'Afspraak', value: 'afspraak' },
   { label: 'Overig', value: 'overig' }
 ]);
+const reden = ref('')
 
+function resetForm() {
+  startDate.value = ''
+  endDate.value = ''
+  selectedReason.value = ''
+  reden.value = ''
+}
 
 const minDate = ref(new Date());
 
@@ -30,6 +37,10 @@ const toast = useToast();
 
 function submitRequest() {
   toast.add({ severity: 'success', summary: 'Verlof aanvraag is verstuurd', detail: 'De manager zal deze zsm beoordelen', life: 3000 })
+  resetForm()
+}
+function cancelRequest() {
+  resetForm()
 }
 </script>
 
@@ -77,8 +88,7 @@ function submitRequest() {
                     class="bg-white border border-gray-400" size="large" fluid />
                 </div>
                 <div class="flex justify-end gap-4">
-                  <Button label="Annuleren" class="bg-[#FFFFFF] text-black hover:bg-[#F24438] border border-gray-400"
-                    size="large" />
+                  <Button label="Annuleren" class="bg-[#FFFFFF] text-black hover:bg-[#F24438] border border-gray-400" size="large" @click="cancelRequest" />
                   <Button label="Verlof indienen" class="bg-[#1A6CC4] text-white hover:bg-[#0056b3]" size="large"
                     @click="submitRequest" />
                 </div>
