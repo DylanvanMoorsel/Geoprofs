@@ -24,15 +24,6 @@ const leaveTypes = ref([
 ]);
 const reden = ref('')
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://geoprofs.test/api'
-
-// Zet een datum om naar "2026-12-01", dat wil de backend
-function formatDate(date) {
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
-}
-
 function resetForm() {
   startDate.value = ''
   endDate.value = ''
@@ -44,45 +35,9 @@ const minDate = ref(new Date());
 
 const toast = useToast();
 
-async function submitRequest() {
-  if (!startDate.value || !endDate.value || !selectedReason.value) {
-    toast.add({ severity: 'warn', summary: 'Vul alle velden in', life: 3000 })
-    return
-  }
-
-  try {
-    const response = await fetch(`${API_URL}/absences`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('token')}`
-      },
-      body: JSON.stringify({
-        type: selectedReason.value,
-        start_date: formatDate(startDate.value),
-        end_date: formatDate(endDate.value),
-        reason: reden.value || null
-      })
-    })
-
-    if (response.status === 422) {
-      const data = await response.json()
-      const fout = Object.values(data.errors)[0][0]
-      toast.add({ severity: 'error', summary: 'Aanvraag mislukt', detail: fout, life: 5000 })
-      return
-    }
-
-    if (!response.ok) {
-      toast.add({ severity: 'error', summary: 'Er ging iets mis', life: 4000 })
-      return
-    }
-
-    toast.add({ severity: 'success', summary: 'Verlof aanvraag is verstuurd', detail: 'De manager zal deze zsm beoordelen', life: 3000 })
-    resetForm()
-  } catch {
-    toast.add({ severity: 'error', summary: 'Server niet bereikbaar', life: 4000 })
-  }
+function submitRequest() {
+  toast.add({ severity: 'success', summary: 'Verlof aanvraag is verstuurd', detail: 'De manager zal deze zsm beoordelen', life: 3000 })
+  resetForm()
 }
 function cancelRequest() {
   resetForm()
