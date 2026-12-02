@@ -1,7 +1,88 @@
 <script setup>
 import Button from 'primevue/button'
 import Card from 'primevue/card'
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { useToast } from 'primevue/usetoast'
 import Sidebar from './components/EmployeeSidebar.vue'
+import RequestRow from './components/RequestRow.vue'
+
+const router = useRouter()
+const toast = useToast()
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://geoprofs.test/api'
+
+const absences = ref([])
+const loading = ref(true)
+const error = ref('')
+const cancellingId = ref(null)
+
+function authHeaders() {
+  return {
+    Accept: 'application/json',
+    Authorization: `Bearer ${localStorage.getItem('token')}`
+  }
+}
+
+async function loadAbsences() {
+  loading.value = true
+  error.value = ''
+
+  try {
+    const response = await fetch(`${API_URL}/absences`, { headers: authHeaders() })
+
+    if (response.status === 401) {
+      localStorage.removeItem('token')
+      router.push('/login')
+      return
+    }
+
+    if (!response.ok) {
+      error.value = 'Uw aanvragen konden niet worden opgehaald.'
+      return
+    }
+
+    const data = await response.json()
+    absences.value = data.data
+  } catch {
+    error.value = 'Server niet bereikbaar.'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function cancelAbsence(absence) {
+  if (!confirm('Weet u zeker dat u deze aanvraag wilt intrekken?')) return
+
+  cancellingId.value = absence.id
+
+  try {
+    const response = await fetch(`${API_URL}/absences/${absence.id}`, {
+      method: 'DELETE',
+      headers: authHeaders()
+    })
+
+    if (response.ok) {
+      absences.value = absences.value.filter((item) => item.id !== absence.id)
+      toast.add({ severity: 'success', summary: 'Aanvraag ingetrokken', life: 3000 })
+      return
+    }
+
+    // 403 of 404: bijvoorbeeld al beoordeeld door de manager
+    toast.add({
+      severity: 'error',
+      summary: 'Intrekken niet mogelijk',
+      detail: 'Deze aanvraag is al beoordeeld of bestaat niet meer.',
+      life: 5000
+    })
+    await loadAbsences()
+  } catch {
+    toast.add({ severity: 'error', summary: 'Server niet bereikbaar', life: 4000 })
+  } finally {
+    cancellingId.value = null
+  }
+}
+
+onMounted(loadAbsences)
 </script>
 
 <template>
@@ -22,59 +103,26 @@ import Sidebar from './components/EmployeeSidebar.vue'
 
           <template #content>
             <div class="flex flex-col">
+              <p v-if="loading" class="py-4 text-gray-600">Aanvragen laden...</p>
 
-
-              <div class="flex items-center gap-4 py-4 border-b border-[#E8E3DF]">
-                <div class="flex-1">
-                  <p class="font-medium text-black">Zomervakantie Frankrijk</p>
-                  <p class="text-xs text-gray-600">Indieningsdatum: 12 Jan 2026</p>
-                </div>
-                <p class="flex-1 text-gray-700">Vakantie</p>
-                <p class="flex-1 text-gray-600">15 Jul 2026 - 29 Jul 2026</p>
-                <div class="flex-1">
-                  <span class="px-3 py-1 rounded-md text-xs font-semibold bg-green-100 text-green-700">
-                    Goedgekeurd
-                  </span>
-                </div>
-                <div class="flex-1 text-right">
-                  <span class="text-sm text-gray-600">Kan niet intrekken</span>
-                </div>
+              <div v-else-if="error" class="py-4 flex items-center gap-4">
+                <p class="text-red-600">{{ error }}</p>
+                <Button label="Opnieuw proberen" @click="loadAbsences" />
               </div>
 
-              <div class="flex items-center gap-4 py-4 border-b border-[#E8E3DF]">
-                <div class="flex-1">
-                  <p class="font-medium text-black">Tandartsbezoek</p>
-                  <p class="text-xs text-gray-600">Indieningsdatum: 20 Feb 2026</p>
-                </div>
-                <p class="flex-1 text-gray-700">Bijzonder Verlof</p>
-                <p class="flex-1 text-gray-600">12 Apr 2026 (09:00 - 11:00)</p>
-                <div class="flex-1">
-                  <span class="px-3 py-1 rounded-md text-xs font-semibold bg-orange-100 text-orange-600">
-                    In behandeling
-                  </span>
-                </div>
-                <div class="flex-1 text-right">
-                  <Button label="Intrekken" class="bg-red-100 text-red-600 border-none hover:bg-red-200" />
-                </div>
-              </div>
+              <p v-else-if="absences.length === 0" class="py-4 text-gray-600">
+                U heeft nog geen verlofaanvragen.
+              </p>
 
-              <div class="flex items-center gap-4 py-4 border-b border-[#E8E3DF]">
-                <div class="flex-1">
-                  <p class="font-medium text-black">Weekendje weg</p>
-                  <p class="text-xs text-gray-600">Indieningsdatum: 05 Jan 2026</p>
-                </div>
-                <p class="flex-1 text-gray-700">Vakantie</p>
-                <p class="flex-1 text-gray-600">02 Feb 2026 - 05 Feb 2026</p>
-                <div class="flex-1">
-                  <span class="px-3 py-1 rounded-md text-xs font-semibold bg-red-100 text-red-600">
-                    Afgewezen
-                  </span>
-                </div>
-                <div class="flex-1 text-right">
-                  <span class="text-sm text-gray-600">Geweigerd door manager</span>
-                </div>
-              </div>
-
+              <template v-else>
+                <RequestRow
+                  v-for="absence in absences"
+                  :key="absence.id"
+                  :absence="absence"
+                  :cancelling="cancellingId === absence.id"
+                  @cancel="cancelAbsence(absence)"
+                />
+              </template>
             </div>
           </template>
         </Card>
