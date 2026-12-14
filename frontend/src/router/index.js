@@ -23,7 +23,7 @@ const router = createRouter({
     { path: '/managerDashboard', name: 'managerdashboard', component: ManagerDashboard },
     { path: '/beoordelen', name: 'beoordelen', component: Beoordelen },
     { path: '/afdelingsbezetting', name: 'afdelingsbezetting', component: Afdelingsbezetting },
-    { path: '/requestleave', name: 'requestleave', component: RequestLeave },
+    { path: '/verlofaanvragen', name: 'requestleave', component: RequestLeave },
     { path: '/profiel', name: 'profile', component: ProfilePage },
     { path: '/managerprofiel', name: 'managerprofile', component: ManagerProfilePage },
     { path: '/medewerkerDashboard', name: 'medewerkerDashboard', component: EmployeeDashboard },
