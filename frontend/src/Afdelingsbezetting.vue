@@ -1,127 +1,144 @@
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, onMounted } from "vue";
 import Card from "primevue/card";
 import Sidebar from "./components/ManagerSidebar.vue";
 
-const totalEmployees = 17;
-const minimumCoverage = 75;
+const API_URL = import.meta.env.VITE_API_URL ?? "http://geoprofs.test/api";
 
-const weeks = [
-  {
-    number: 28,
-    period: "6 Jul - 12 Jul",
-    days: [
-      { short: "Ma 6", full: "maandag (6 juli)", present: 16 },
-      { short: "Di 7", full: "dinsdag (7 juli)", present: 15 },
-      { short: "Wo 8", full: "woensdag (8 juli)", present: 12 },
-      { short: "Do 9", full: "donderdag (9 juli)" },
-      { short: "Vr 10", full: "vrijdag (10 juli)" },
-    ],
-    employees: [
-      {
-        id: 1,
-        name: "Willem Bakker",
-        schedule: ["Aanwezig", "Aanwezig", "Aanwezig", "Aanwezig", "Aanwezig"],
-      },
-      {
-        id: 2,
-        name: "Anna de Vries",
-        schedule: ["Aanwezig", "Aanwezig", "Ziek", "Ziek", "Aanwezig"],
-      },
-      {
-        id: 3,
-        name: "Jasper Jansen",
-        schedule: ["Aanwezig", "Aanwezig", "Aanwezig", "Vakantie", "Vakantie"],
-      },
-    ],
-  },
-  {
-    number: 29,
-    period: "13 Jul - 19 Jul",
-    days: [
-      { short: "Ma 13", full: "maandag (13 juli)", present: 14 },
-      { short: "Di 14", full: "dinsdag (14 juli)", present: 15 },
-      { short: "Wo 15", full: "woensdag (15 juli)", present: 12 },
-      { short: "Do 16", full: "donderdag (16 juli)" },
-      { short: "Vr 17", full: "vrijdag (17 juli)" },
-    ],
-    employees: [
-      {
-        id: 1,
-        name: "Willem Bakker",
-        schedule: ["Aanwezig", "Aanwezig", "Vakantie", "Vakantie", "Vakantie"],
-      },
-      {
-        id: 2,
-        name: "Anna de Vries",
-        schedule: ["Aanwezig", "Aanwezig", "Aanwezig", "Ziek", "Ziek"],
-      },
-      {
-        id: 3,
-        name: "Jasper Jansen",
-        schedule: ["Aanwezig", "Aanwezig", "Aanwezig", "Aanwezig", "Aanwezig"],
-      },
-    ],
-  },
-  {
-    number: 30,
-    period: "20 Jul - 26 Jul",
-    days: [
-      { short: "Ma 20", full: "maandag (20 juli)", present: 15 },
-      { short: "Di 21", full: "dinsdag (21 juli)", present: 14 },
-      { short: "Wo 22", full: "woensdag (22 juli)", present: 16 },
-      { short: "Do 23", full: "donderdag (23 juli)" },
-      { short: "Vr 24", full: "vrijdag (24 juli)" },
-    ],
-    employees: [
-      {
-        id: 1,
-        name: "Willem Bakker",
-        schedule: ["Vakantie", "Vakantie", "Aanwezig", "Aanwezig", "Aanwezig"],
-      },
-      {
-        id: 2,
-        name: "Anna de Vries",
-        schedule: ["Aanwezig", "Aanwezig", "Aanwezig", "Aanwezig", "Aanwezig"],
-      },
-      {
-        id: 3,
-        name: "Jasper Jansen",
-        schedule: ["Aanwezig", "Aanwezig", "Aanwezig", "Aanwezig", "Vakantie"],
-      },
-    ],
-  },
-];
+const loading = ref(false);
+const error = ref("");
+const data = ref(null);
 
-const selectedWeekIndex = ref(1);
+function mondayOf(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+const monday = ref(mondayOf(new Date()));
 
-const currentWeek = computed(() => {
-  return weeks[selectedWeekIndex.value];
-});
 
-const occupancyStats = computed(() => {
-  return currentWeek.value.days.slice(0, 3).map((day) => {
-    const percentage = Math.floor((day.present / totalEmployees) * 100);
+function isoWeek(date) {
+  const t = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  const year = t.getUTCFullYear();
+  const week = Math.ceil(((t - new Date(Date.UTC(year, 0, 1))) / 86400000 + 1) / 7);
+  return `${year}-W${String(week).padStart(2, "0")}`;
+}
 
-    return {
-      ...day,
-      percentage,
-      isCritical: percentage < minimumCoverage,
-    };
-  });
-});
+
+function parseDate(str) {
+  const [y, m, d] = str.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function toDateString(date) {
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${m}-${d}`;
+}
+
+const shortFmt = new Intl.DateTimeFormat("nl-NL", { weekday: "short" });
+const weekdayFmt = new Intl.DateTimeFormat("nl-NL", { weekday: "long" });
+const monthFmt = new Intl.DateTimeFormat("nl-NL", { month: "long" });
+const periodFmt = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short" });
+
+const STATUS_LABELS = {
+  aanwezig: "Aanwezig",
+  vakantie: "Vakantie",
+  ziekte: "Ziek",
+  afspraak: "Afspraak",
+  overig: "Overig",
+};
+
+async function loadWeek() {
+  const token = localStorage.getItem("token");
+  if (!token) {
+    error.value = "Je bent niet ingelogd.";
+    return;
+  }
+
+  loading.value = true;
+  error.value = "";
+
+  try {
+    const res = await fetch(
+      `${API_URL}/manager/occupancy?week=${isoWeek(monday.value)}`,
+      {
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.message ?? `Fout ${res.status}`);
+    }
+
+    data.value = await res.json();
+  } catch (e) {
+    error.value = e.message || "Bezetting kon niet worden geladen.";
+  } finally {
+    loading.value = false;
+  }
+}
 
 function previousWeek() {
-  if (selectedWeekIndex.value > 0) {
-    selectedWeekIndex.value--;
-  }
+  const d = new Date(monday.value);
+  d.setDate(d.getDate() - 7);
+  monday.value = d;
+  loadWeek();
 }
 
 function nextWeek() {
-  if (selectedWeekIndex.value < weeks.length - 1) {
-    selectedWeekIndex.value++;
-  }
+  const d = new Date(monday.value);
+  d.setDate(d.getDate() + 7);
+  monday.value = d;
+  loadWeek();
 }
+
+onMounted(loadWeek);
+
+
+const currentWeek = computed(() => {
+  const w = data.value;
+  const first = parseDate(w?.days?.[0]?.date ?? toDateString(monday.value));
+  const last = w?.days?.length
+    ? parseDate(w.days[w.days.length - 1].date)
+    : first;
+
+  const days = (w?.days ?? []).map((day) => {
+    const d = parseDate(day.date);
+    const short = shortFmt.format(d).replace(".", "");
+    return {
+      date: day.date,
+      short: `${short.charAt(0).toUpperCase()}${short.slice(1)} ${d.getDate()}`,
+      full: `${weekdayFmt.format(d)} (${d.getDate()} ${monthFmt.format(d)})`,
+      present: day.present,
+      total: day.total,
+      percentage: day.percentage,
+      isCritical: day.below_threshold,
+    };
+  });
+
+  const employees = (w?.employees ?? []).map((employee) => ({
+    id: employee.id,
+    name: employee.name,
+    schedule: days.map(
+      (day) => STATUS_LABELS[employee.days[day.date]] ?? "Aanwezig",
+    ),
+  }));
+
+  return {
+    number: w ? Number(w.week.split("-W")[1]) : "",
+    period: `${periodFmt.format(first)} - ${periodFmt.format(last)}`,
+    days,
+    employees,
+  };
+});
+
+const occupancyStats = computed(() => currentWeek.value.days.slice(0, 3));
 
 function statusClass(status) {
   switch (status) {
@@ -134,7 +151,8 @@ function statusClass(status) {
     case "Ziek":
       return "bg-[#FCE8EC] text-[#DC2626] font-medium";
 
-    case "Bijzonder verlof":
+    case "Afspraak":
+    case "Overig":
       return "bg-[#E8F1FD] text-[#1976D2] font-medium";
 
     default:
@@ -163,10 +181,12 @@ function statusClass(status) {
         Bezettingsgraad Week {{ currentWeek.number }}
       </h2>
 
+      <p v-if="error" class="text-sm text-[#C62828] mt-3">{{ error }}</p>
+
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
         <Card
           v-for="stat in occupancyStats"
-          :key="stat.short"
+          :key="stat.date"
           class="border border-[#E8E3DF] shadow-none rounded-xl"
         >
           <template #title>
@@ -188,7 +208,7 @@ function statusClass(status) {
             </div>
 
             <p class="text-xs text-[#78716C] mt-3">
-              {{ stat.percentage }}% aanwezig
+              {{ stat.percentage ?? 0 }}% aanwezig
             </p>
           </template>
         </Card>
@@ -216,7 +236,7 @@ function statusClass(status) {
                 type="button"
                 aria-label="Vorige week"
                 title="Vorige week"
-                :disabled="selectedWeekIndex === 0"
+                :disabled="loading"
                 class="w-8 h-8 border border-[#E8E3DF] rounded-lg bg-white flex items-center justify-center hover:bg-[#F3F0ED] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 @click="previousWeek"
               >
@@ -239,7 +259,7 @@ function statusClass(status) {
                 type="button"
                 aria-label="Volgende week"
                 title="Volgende week"
-                :disabled="selectedWeekIndex === weeks.length - 1"
+                :disabled="loading"
                 class="w-8 h-8 border border-[#E8E3DF] rounded-lg bg-white flex items-center justify-center hover:bg-[#F3F0ED] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 @click="nextWeek"
               >
@@ -274,7 +294,7 @@ function statusClass(status) {
 
                   <th
                     v-for="day in currentWeek.days"
-                    :key="day.short"
+                    :key="day.date"
                     class="text-center text-xs font-semibold text-[#57534E] px-2 py-3"
                   >
                     {{ day.short }}
