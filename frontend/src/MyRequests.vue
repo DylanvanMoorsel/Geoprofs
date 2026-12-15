@@ -6,9 +6,12 @@ import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import Sidebar from './components/EmployeeSidebar.vue'
 import RequestRow from './components/RequestRow.vue'
+import ConfirmDialog from 'primevue/confirmdialog'
+import { useConfirm } from 'primevue/useconfirm'
 
 const router = useRouter()
 const toast = useToast()
+const confirm = useConfirm()
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://geoprofs.test/api'
 
 const absences = ref([])
@@ -23,6 +26,15 @@ function authHeaders() {
   }
 }
 
+function confirmCancelAbsence(absence){
+  confirm.require({
+    message: 'Weet u zeker dat u deze aanvraag wilt intrekken?',
+    header: 'Aanvraag intrekken',
+    acceptProps: {label: 'Ja, intrekken', severity: 'danger'},
+    rejectProps: { label: 'Nee, annuleren', severity: 'secondary', outlined: true },
+    accept: () => cancelAbsence(absence),
+  })
+}
 async function loadAbsences() {
   loading.value = true
   error.value = ''
@@ -51,7 +63,6 @@ async function loadAbsences() {
 }
 
 async function cancelAbsence(absence) {
-  if (!confirm('Weet u zeker dat u deze aanvraag wilt intrekken?')) return
 
   cancellingId.value = absence.id
 
@@ -88,6 +99,7 @@ onMounted(loadAbsences)
 <template>
   <div class="flex">
     <Sidebar />
+    <ConfirmDialog />
     <main class="flex-1 min-h-screen bg-[#FAF8F5] p-8 text-[#292524]">
       <div class="px-10 py-6">
         <h1 class="text-3xl font-bold text-black">Mijn Aanvragen</h1>
@@ -120,7 +132,7 @@ onMounted(loadAbsences)
                   :key="absence.id"
                   :absence="absence"
                   :cancelling="cancellingId === absence.id"
-                  @cancel="cancelAbsence(absence)"
+                  @cancel="confirmCancelAbsence(absence)"
                 />
               </template>
             </div>

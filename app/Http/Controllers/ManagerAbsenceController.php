@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
  */
 class ManagerAbsenceController extends Controller
 {
-    public function index(Request $request): array
+       public function index(Request $request): array
     {
         $data = $request->validate([
             'status' => ['nullable', Rule::in([
@@ -23,10 +23,12 @@ class ManagerAbsenceController extends Controller
                 Absence::STATUS_APPROVED,
                 Absence::STATUS_REJECTED,
             ])],
+            'type' => ['nullable', Rule::in(Absence::TYPES)],
         ]);
 
         $absences = Absence::with('user')
             ->where('status', $data['status'] ?? Absence::STATUS_PENDING)
+            ->when($data['type'] ?? null, fn ($query, $type) => $query->where('type', $type))
             ->whereHas('user', fn ($query) => $query->where('manager_id', $request->user()->id))
             ->orderBy('start_date')
             ->orderBy('id')

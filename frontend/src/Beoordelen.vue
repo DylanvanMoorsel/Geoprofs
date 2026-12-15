@@ -1,125 +1,165 @@
-
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import Button from 'primevue/button'
 import Sidebar from './components/ManagerSidebar.vue'
-let nextUiId = 0
 
-const requests = ref([
-    {
-        id: 1,
-        employee: 'Pim van der Vlist',
-        role: 'Landmeter Junior',
-        type: 'Vakantie',
-        period: '20 Jul - 24 Jul 2026',
-        duration: '5 werkdagen',
-        reason: 'Bezoek aan familie in het buitenland.',
-        status: 'pending'
-    },
-    {
-        id: 2,
-        employee: 'Lieke de Boer',
-        role: 'GIS Specialist',
-        type: 'Persoonlijk',
-        period: '23 Jul 2026',
-        duration: '1 werkdag',
-        reason: 'Verhuizing & overdracht nieuwe woning.',
-        status: 'pending'
-    },
-    {
-        id: 3,
-        employee: 'Bram Verbruggen',
-        role: 'Data Analyst',
-        type: 'Compensatie',
-        period: '28 Jul 2026',
-        duration: '8 uur',
-        reason: 'Opname wegens overuren vorig project.',
-        status: 'pending'
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://geoprofs.test/api'
+
+const typeLabels = {
+    vakantie: 'Vakantie',
+    ziekte: 'Ziekte',
+    afspraak: 'Afspraak',
+    overig: 'Overig'
+}
+
+const requests = ref([])
+const selectedIds = ref([])
+const selectedType = ref('all')
+const error = ref('')
+const busy = ref(false)
+
+function headers() {
+    return {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${localStorage.getItem('token')}`
     }
-].map(request => ({
-    ...request,
-    uiId: ++nextUiId
-})))
+}
 
-function addMockRequest(newRequest) {
-    requests.value.push({
-        ...newRequest,
-        uiId: ++nextUiId
+function formatDate(d) {
+    return new Date(d).toLocaleDateString('nl-NL', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
     })
 }
 
-const selectedUiIds = ref([
-    requests.value[0].uiId,
-    requests.value[1].uiId
-])
+function toRequest(a) {
+    const days = a.workdays
+    return {
+        id: a.id,
+        employee: a.employee?.name ?? '',
+        role: a.employee?.vacation_hours != null
+            ? `Saldo: ${a.employee.vacation_hours} uur`
+            : '',
+        type: a.type,
+        typeLabel: typeLabels[a.type] ?? a.type,
+        period: a.end_date !== a.start_date
+            ? `${formatDate(a.start_date)} - ${formatDate(a.end_date)}`
+            : formatDate(a.start_date),
+        duration: `${days} ${days === 1 ? 'werkdag' : 'werkdagen'}`,
+        reason: a.reason || '-'
+    }
+}
 
-const selectedType = ref('all')
+async function loadRequests() {
+    if (!localStorage.getItem('token')) {
+        error.value = 'Je bent niet ingelogd, dus de aanvragen kunnen niet worden geladen.'
+        return
+    }
 
-const pendingRequests = computed(() =>
-    requests.value.filter(request => request.status === 'pending')
-)
+    try {
+        const res = await fetch(`${API_URL}/manager/absences?status=aangevraagd`, {
+            headers: headers()
+        })
+        if (res.status === 403) {
+            error.value = 'Alleen managers kunnen aanvragen beoordelen.'
+            return
+        }
+        if (!res.ok) throw new Error(`Status ${res.status}`)
+
+        const json = await res.json()
+        requests.value = json.data.map(toRequest)
+        error.value = ''
+    } catch (e) {
+        error.value = 'Het laden van de aanvragen is mislukt.'
+    }
+}
+
+onMounted(loadRequests)
+
+const pendingRequests = computed(() => requests.value)
 
 const filteredRequests = computed(() => {
     if (selectedType.value === 'all') {
-        return pendingRequests.value
+        return requests.value
     }
 
-    return pendingRequests.value.filter(
-        request => request.type === selectedType.value
-    )
+    return requests.value.filter(request => request.type === selectedType.value)
 })
 
 const selectedCount = computed(() =>
-    pendingRequests.value.filter(request =>
-        selectedUiIds.value.includes(request.uiId)
-    ).length
+    requests.value.filter(request => selectedIds.value.includes(request.id)).length
 )
 
 watch(selectedType, () => {
-    selectedUiIds.value = []
+    selectedIds.value = []
 })
 
-function approveRequest(uiId) {
-    const request = requests.value.find(
-        request => request.uiId === uiId
-    )
+async function review(id, action) {
+    if (busy.value) return
+    busy.value = true
+    error.value = ''
 
-    if (!request || request.status !== 'pending') return
+    try {
+        const res = await fetch(`${API_URL}/manager/absences/${id}/${action}`, {
+            method: 'POST',
+            headers: headers()
+        })
 
-    request.status = 'approved'
-
-    selectedUiIds.value = selectedUiIds.value.filter(
-        selectedId => selectedId !== uiId
-    )
-}
-
-function rejectRequest(uiId) {
-    const request = requests.value.find(
-        request => request.uiId === uiId
-    )
-
-    if (!request || request.status !== 'pending') return
-
-    request.status = 'rejected'
-
-    selectedUiIds.value = selectedUiIds.value.filter(
-        selectedId => selectedId !== uiId
-    )
-}
-
-function approveSelected() {
-    const selected = new Set(selectedUiIds.value)
-
-    requests.value.forEach(request => {
-        if (
-            selected.has(request.uiId) &&
-            request.status === 'pending'
-        ) {
-            request.status = 'approved'
+        if (!res.ok) {
+            const json = await res.json().catch(() => ({}))
+            error.value = json.message || `Het beoordelen is mislukt (${res.status}).`
+            return
         }
-    })
 
-    selectedUiIds.value = []
+        requests.value = requests.value.filter(request => request.id !== id)
+        selectedIds.value = selectedIds.value.filter(selectedId => selectedId !== id)
+    } catch (e) {
+        error.value = 'De server is niet bereikbaar.'
+    } finally {
+        busy.value = false
+    }
+}
+
+function approveRequest(id) {
+    return review(id, 'approve')
+}
+
+function rejectRequest(id) {
+    return review(id, 'reject')
+}
+
+async function approveSelected() {
+    if (busy.value || selectedCount.value === 0) return
+    busy.value = true
+    error.value = ''
+
+    try {
+        const res = await fetch(`${API_URL}/manager/absences/bulk`, {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ action: 'approve', ids: selectedIds.value })
+        })
+
+        if (!res.ok) {
+            error.value = `Bulk goedkeuren is mislukt (${res.status}).`
+            return
+        }
+
+        const json = await res.json()
+        const done = new Set(json.processed)
+        requests.value = requests.value.filter(request => !done.has(request.id))
+        selectedIds.value = []
+
+        if (json.failed.length > 0) {
+            error.value = `${json.failed.length} aanvraag/aanvragen niet verwerkt: ${json.failed[0].message}`
+        }
+    } catch (e) {
+        error.value = 'De server is niet bereikbaar.'
+    } finally {
+        busy.value = false
+    }
 }
 </script>
 
@@ -140,6 +180,10 @@ function approveSelected() {
                     Beoordeel openstaande verlofaanvragen van uw
                     afdelingsmedewerkers individueel of in bulk.
                 </p>
+
+                <p v-if="error" class="text-sm text-[#DC2626] mt-3">
+                    {{ error }}
+                </p>
             </div>
 
             <div
@@ -151,7 +195,7 @@ function approveSelected() {
                     <Button
                         :label="`Geselecteerde goedkeuren (${selectedCount})`"
                         size="small"
-                        :disabled="selectedCount === 0"
+                        :disabled="selectedCount === 0 || busy"
                         class="!bg-[#F3F0ED] !border-[#F3F0ED]
                                !text-[#17233C] !text-xs !font-semibold
                                !rounded-lg !px-4 !py-2
@@ -175,9 +219,10 @@ function approveSelected() {
                                    focus:ring-2 focus:ring-[#1976D2] rounded"
                         >
                             <option value="all">Alle verlof</option>
-                            <option value="Vakantie">Vakantie</option>
-                            <option value="Persoonlijk">Persoonlijk</option>
-                            <option value="Compensatie">Compensatie</option>
+                            <option value="vakantie">Vakantie</option>
+                            <option value="ziekte">Ziekte</option>
+                            <option value="afspraak">Afspraak</option>
+                            <option value="overig">Overig</option>
                         </select>
                     </div>
                 </div>
@@ -265,19 +310,19 @@ function approveSelected() {
                         <tbody>
                             <tr
                                 v-for="request in filteredRequests"
-                                :key="request.uiId"
+                                :key="request.id"
                                 class="h-[64px] transition-colors"
                                 :class="
-                                    selectedUiIds.includes(request.uiId)
+                                    selectedIds.includes(request.id)
                                         ? 'bg-[#FAF8F6]'
                                         : 'bg-white hover:bg-[#FAF8F6]'
                                 "
                             >
                                 <td class="px-2 py-3 rounded-l-lg">
                                     <input
-                                        v-model="selectedUiIds"
+                                        v-model="selectedIds"
                                         type="checkbox"
-                                        :value="request.uiId"
+                                        :value="request.id"
                                         :aria-label="`Selecteer aanvraag van ${request.employee}`"
                                         class="w-4 h-4 accent-[#1976D2] cursor-pointer"
                                     />
@@ -302,12 +347,12 @@ function approveSelected() {
                                         <span
                                             class="text-xs font-semibold"
                                             :class="
-                                                request.type === 'Compensatie'
+                                                request.type === 'overig'
                                                     ? 'text-[#57534E]'
                                                     : 'text-[#1976D2]'
                                             "
                                         >
-                                            {{ request.type }}
+                                            {{ request.typeLabel }}
                                         </span>
 
                                         <span class="text-[11px] text-[#78716C]">
@@ -338,19 +383,21 @@ function approveSelected() {
                                             size="small"
                                             outlined
                                             severity="danger"
+                                            :disabled="busy"
                                             class="!text-[11px] !rounded-md
                                                    !px-2 !py-1 !border-[#DC2626]
                                                    !text-[#DC2626] !bg-transparent"
-                                            @click="rejectRequest(request.uiId)"
+                                            @click="rejectRequest(request.id)"
                                         />
 
                                         <Button
                                             label="Goedkeuren"
                                             size="small"
+                                            :disabled="busy"
                                             class="!text-[11px] !rounded-md
                                                    !px-2 !py-1 !bg-[#1976D2]
                                                    !border-[#1976D2] !text-white"
-                                            @click="approveRequest(request.uiId)"
+                                            @click="approveRequest(request.id)"
                                         />
                                     </div>
                                 </td>

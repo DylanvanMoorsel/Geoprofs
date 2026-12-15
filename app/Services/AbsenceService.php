@@ -22,18 +22,16 @@ class AbsenceService
         return (float) $user->vacation_hours - $reserved;
     }
 
-    /** Ziekmeldingen zijn direct goedgekeurd, al het andere moet beoordeeld worden. */
+    /** Alle aanvragen, ook ziekmeldingen, moeten door de manager beoordeeld worden. */
     public function request(User $user, array $data): Absence
     {
-        $sick = $data['type'] === Absence::TYPE_SICK;
-
         return Absence::create([
             'user_id' => $user->id,
             'type' => $data['type'],
             'start_date' => $data['start_date'],
             'end_date' => $data['end_date'],
             'reason' => $data['reason'] ?? null,
-            'status' => $sick ? Absence::STATUS_APPROVED : Absence::STATUS_PENDING,
+            'status' => Absence::STATUS_PENDING,
         ]);
     }
 
