@@ -29,7 +29,7 @@ const navItems = [
     label: "Verlof Aanvragen",
     icon: icon2,
     activeIcon: icon2Active,
-    path: "/requestleave",
+    path: "/verlofaanvragen",
   },
   {
     label: "Mijn Aanvragen",
