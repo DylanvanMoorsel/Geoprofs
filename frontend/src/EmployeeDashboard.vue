@@ -114,7 +114,7 @@ async function loadDashboard() {
 onMounted(loadDashboard)
 
 function requestLeave() {
-    router.push('/requestleave')
+    router.push('/verlofaanvragen')
 }
 
 function statusClass(status) {
