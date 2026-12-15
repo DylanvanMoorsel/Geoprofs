@@ -4,6 +4,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primeuix/themes/aura'
 import ToastService from 'primevue/toastservice'
 import '@fontsource/inter/600.css'
+import ConfirmationService from 'primevue/confirmationservice'
 
 
 import App from './App.vue'
@@ -28,5 +29,6 @@ app.use(PrimeVue, {
 app.use(createPinia())
 app.use(router)
 app.use(ToastService)
+app.use(ConfirmationService)
 
 app.mount('#app')
